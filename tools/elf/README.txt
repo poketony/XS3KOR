@@ -96,8 +96,8 @@ ROM 빌더 자체는 수정하지 않으며 저장소 없이 독립 실행된다
 - 사용자 요청으로 보류 중입니다. discmetadata/Build_elf.bat에는 자동 적용하지 않습니다.
 - edit/save_title.names.txt는 일본어 원문 이름 16개를 추출한 새 작업 파일입니다.
   출시용 표기 방침을 결정한 것이 아니며 기존 인게임 이름 TXT는 수정하지 않습니다.
-- 먼저 Build_menutext.bat로 메뉴를 만든 뒤, 그 결과 menutext.txd를 이름 TXT 옆의
-  edit/Build_save_title.bat에 드롭하세요. 명시한 메뉴와 현재 discmetadata/SLPS.txt를 사용합니다.
+- 먼저 0.X30/mnu/kr/Build_menu.bat --asset menutext로 메뉴를 만듭니다. 결과 사본에서 .new를 뗀
+  menutext.txd를 edit/Build_save_title.bat에 드롭하세요. 명시한 메뉴와 현재 discmetadata/SLPS.txt를 사용합니다.
   메뉴를 지정하지 않으면 안내 후 중단하며 오래된 output을 자동 선택하지 않습니다.
 - 새 output/save-title/날짜시간 폴더에 메뉴와 디스크별 실행 파일을 함께 만듭니다.
   세 바이너리 모두 .new로 만들며 수동 적용할 때만 .new 확장자를 제거합니다.

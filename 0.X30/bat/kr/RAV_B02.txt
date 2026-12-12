@@ -58,7 +58,7 @@ CHRV_EVE0301
 [JPN]
 ブースト上昇率が大幅にUPした！
 [KOR]
-부스트 상승률이 크게 UP했다!
+부스트 상승률 대폭 업!
 
 [0xd70]
 [JPN]
@@ -76,7 +76,7 @@ CHRV_EVE0301
 [JPN]
 ペレグリーのSTRとAGIがアップした
 [KOR]
-펠레그리의 STR과 AGI가 상승했다
+펠레그리의 STR와 AGI가 상승했다
 
 [0xddd]
 [JPN]

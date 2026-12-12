@@ -1,4 +1,4 @@
-"""Validated batdat text sections; keep file size, stats and section offsets fixed."""
+"""Validated batdat text rebuilds with an optional bounded section relayout."""
 
 import json
 import struct
@@ -30,6 +30,10 @@ PROFILES = (
 )
 
 
+class PoolOverflow(ValueError):
+    """The encoded document is valid but cannot fit the original sections."""
+
+
 def parse_json(content):
     def unique_object(pairs):
         result = {}
@@ -56,8 +60,8 @@ def read_sections(data):
         end = bases[index + 1] if index + 1 < len(bases) else len(data)
         if base + pointer_offset + 2 > end:
             raise ValueError(f'{label}: truncated record table')
-        first = struct.unpack_from('<H', data, base + pointer_offset)[0]
-        if first == 0 or first % stride or first >= end - base:
+        first = struct.unpack_from('<h', data, base + pointer_offset)[0]
+        if first <= 0 or first % stride or first >= end - base:
             raise ValueError(f'{label}: invalid record table length')
         # The pointer offset is inside each record, not a header preceding the table.
         count = first // stride
@@ -67,7 +71,7 @@ def read_sections(data):
             record = []
             for field_index, field in enumerate(fields):
                 ptr_pos = base + entry_index * stride + pointer_offset + field_index * 2
-                relative = struct.unpack_from('<H', data, ptr_pos)[0]
+                relative = struct.unpack_from('<h', data, ptr_pos)[0]
                 address = base + relative
                 if address != cursor or not base + first <= address < end:
                     raise ValueError(f'{label} [{entry_index}] {field}: invalid original string pointer')
@@ -173,8 +177,8 @@ def pack_pool(records, first_relative, share_pairs):
         offsets = []
         for raw in record:
             relative = first_relative + len(pool)
-            if relative > 0xffff:
-                raise ValueError('batdat string pointer exceeds uint16')
+            if not 0 <= relative <= 0x7fff:
+                raise ValueError('batdat string pointer exceeds signed 16-bit range')
             offsets.append(relative)
             pool.extend(raw + b'\0')
         pointers.append(offsets)
@@ -182,11 +186,39 @@ def pack_pool(records, first_relative, share_pairs):
     return bytes(pool), pointers, shared
 
 
-def rebuild(data, document, charmap):
+def _borrow_ether_pool(bases, pools):
+    donor, first, stop = 5, 6, 10
+    receivers = [pools[bases[i]] for i in range(first, stop)]
+    capacities = [section['end'] - section['pool_start'] for section, *_ in receivers]
+    unshared_sizes = [size for _, _, _, size, _ in receivers]
+    minimum_sizes = [size for _, _, _, _, size in receivers]
+    if all(size <= cap for size, cap in zip(minimum_sizes, capacities)):
+        return bases
+    source, _, _, unshared, _ = pools[bases[donor]]
+    available = source['end'] - source['pool_start'] - unshared
+
+    # Prefer separate records. Move by multiples of 16 to retain each base's alignment.
+    for sizes in (unshared_sizes, minimum_sizes):
+        growth = [max(0, (size - cap + 15) & ~15) for size, cap in zip(sizes, capacities)]
+        spare = available - sum(growth)
+        if spare < 0:
+            continue
+        growing = sum(extra > 0 for extra in growth)
+        reserve = min(64, (spare // (growing + 1)) & ~15)
+        planned = list(bases)
+        for i in range(stop - 1, first - 1, -1):
+            extra = growth[i - first]
+            planned[i] = planned[i + 1] - (bases[i + 1] - bases[i]) - extra - (reserve if extra else 0)
+        return tuple(planned)
+    return bases
+
+
+def rebuild(data, document, charmap, *, relayout=False):
     data = bytes(data)
     sections = read_sections(data)
     values = validate_document(data, sections, document)
-    prepared, details = [], []
+    original_bases = struct.unpack_from('<28I', data, 8) + (len(data),)
+    pools = {}
     for section in sections:
         label, encoded, changed = section['label'], [], 0
         for index, fields in enumerate(section['records']):
@@ -201,36 +233,88 @@ def rebuild(data, document, charmap):
                 changed += raw != field['raw']
                 record.append(raw)
             encoded.append(record)
-        capacity = section['end'] - section['pool_start']
-        first_relative = section['pool_start'] - section['base']
-        pool, pointers, shared = pack_pool(encoded, first_relative, False)
-        unshared_size = len(pool)
+        unshared_size = sum(len(raw) + 1 for record in encoded for raw in record)
+        minimum_size = sum(len(raw) + 1 for record in set(map(tuple, encoded)) for raw in record)
+        pools[section['base']] = (section, encoded, changed, unshared_size, minimum_size)
+
+    bases = _borrow_ether_pool(original_bases, pools) if relayout else original_bases
+    if any(start % 4 or start >= end for start, end in zip(bases, bases[1:])):
+        raise ValueError('Invalid rebuilt section boundaries')
+
+    prepared, details, overflows = [], [], []
+    for i, original_base in enumerate(original_bases[:-1]):
+        if original_base not in pools:
+            continue
+        section, encoded, changed, unshared_size, minimum_size = pools[original_base]
+        label = section['label']
+        base, end = bases[i:i + 2]
+        first_relative = section['pool_start'] - original_base
+        capacity = end - base - first_relative
         # Keep name/description adjacency; share only complete, byte-identical records.
-        if changed and len(pool) > capacity:
-            pool, pointers, shared = pack_pool(encoded, first_relative, True)
-        if changed and len(pool) > capacity:
-            raise ValueError(f'{label}: pool overflow by {len(pool) - capacity} bytes '
-                             f'({len(pool)} > {capacity}); no output was written')
-        prepared.append((section, encoded, changed, pool, pointers))
+        share_pairs = unshared_size > capacity
+        if share_pairs:
+            required = minimum_size
+            if required > capacity:
+                # Measure first so oversized input cannot fail with a generic pointer error.
+                growth = []
+                for index, (fields, record) in enumerate(zip(section['records'], encoded)):
+                    for field, raw in zip(fields, record):
+                        delta = len(raw) - len(field['raw'])
+                        if delta > 0:
+                            key = 'ko' if len(fields) == 1 else 'ko_' + field['field']
+                            growth.append((delta, index, key))
+                largest = ', '.join(f'[{i}] {key} +{delta}B' for delta, i, key in
+                                    sorted(growth, key=lambda item: (-item[0], item[1], item[2]))[:5])
+                overflows.append(f'{label}: pool overflow by {required - capacity} bytes '
+                                 f'({required} > {capacity}; {unshared_size - required}B saved by sharing)'
+                                 f'; largest increases vs original: {largest}')
+                continue
+        pool, pointers, shared = pack_pool(encoded, first_relative, share_pairs)
+        prepared.append((section, base, end, encoded, changed, pool, pointers))
         details.append({'section': label, 'entries': len(encoded), 'fields': sum(map(len, encoded)),
+                        'base': base, 'original_base': original_base,
+                        'original_pool_capacity': section['end'] - section['pool_start'],
                         'changed_fields': changed, 'pool_capacity': capacity, 'pool_bytes': len(pool),
                         'free_bytes': capacity - len(pool), 'shared_records': shared,
                         'sharing_saved_bytes': unshared_size - len(pool)})
+    if overflows:
+        raise PoolOverflow('\n'.join(overflows))
     result = bytearray(data)
-    for section, _, changed, pool, pointers in prepared:
-        if not changed:
+    struct.pack_into('<28I', result, 8, *bases[:-1])
+    for section, base, end, _, changed, pool, pointers in prepared:
+        old_base, old_pool = section['base'], section['pool_start']
+        if not changed and (base, end) == (old_base, section['end']):
             continue
-        result[section['pool_start']:section['end']] = pool.ljust(section['end'] - section['pool_start'], b'\0')
+        delta = base - old_base
+        pool_start = old_pool + delta
+        result[base:pool_start] = data[old_base:old_pool]
+        result[pool_start:end] = pool.ljust(end - pool_start, b'\0')
         for fields, offsets in zip(section['records'], pointers):
             for field, relative in zip(fields, offsets):
-                struct.pack_into('<H', result, field['ptr_pos'], relative)
-    if len(result) != len(data) or result[:120] != data[:120]:
-        raise ValueError('batdat size or header changed')
-    for section, encoded, _, _, _ in prepared:
-        for fields, values in zip(section['records'], encoded):
-            for field, expected in zip(fields, values):
-                address = section['base'] + struct.unpack_from('<H', result, field['ptr_pos'])[0]
-                stop = result.find(b'\0', address, section['end'])
-                if not section['pool_start'] <= address <= stop < section['end'] or result[address:stop] != expected:
-                    raise ValueError(f'{section["label"]}: rebuilt reference verification failed')
+                struct.pack_into('<h', result, field['ptr_pos'] + delta, relative)
+    if len(result) != len(data) or result[:8] != data[:8] or struct.unpack_from('<28I', result, 8) != bases[:-1]:
+        raise ValueError('Unexpected batdat size or header')
+    for i, start in enumerate(original_bases[:-1]):
+        if start not in pools:
+            end = original_bases[i + 1]
+            if bases[i:i + 2] != (start, end) or result[start:end] != data[start:end]:
+                raise ValueError('Unrecognized section moved or changed')
+    for section, base, end, encoded, _, _, _ in prepared:
+        delta = base - section['base']
+        pool_start = section['pool_start'] + delta
+        metadata = bytearray(result[base:pool_start])
+        for fields, record in zip(section['records'], encoded):
+            cursor = None
+            for field, expected in zip(fields, record):
+                pos = field['ptr_pos'] - section['base']
+                address = base + struct.unpack_from('<h', metadata, pos)[0]
+                stop = result.find(b'\0', address, end)
+                if not pool_start <= address <= stop < end or result[address:stop] != expected:
+                    raise ValueError('batdat: rebuilt reference verification failed')
+                if cursor is not None and cursor != address:
+                    raise ValueError('batdat: rebuilt name and description are not adjacent')
+                cursor = stop + 1
+                metadata[pos:pos + 2] = data[field['ptr_pos']:field['ptr_pos'] + 2]
+        if metadata != data[section['base']:section['pool_start']]:
+            raise ValueError('batdat: non-text record data changed')
     return bytes(result), details

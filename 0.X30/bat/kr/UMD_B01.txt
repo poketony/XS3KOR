@@ -28,13 +28,13 @@ B01
 [JPN]
     <col848952>【エネミーアイコン】\nエネミーアイコンは<colC16060> Ｂ・Ｍ・Ｇ<colFFFFFF> ３種の\n種族を表し  各種族に有効な攻撃を\n選択する際  判別ができます■
 [KOR]
-    <col848952>【에너미 아이콘】\n에너미 아이콘은 <colC16060>B・M・G<colFFFFFF> 3종류의\n종족을 나타내며, 각 종족에 유효한 공격을\n선택할 때의 판별 기준이 됩니다■
+    <col848952>【에너미 아이콘】\n에너미 아이콘은 <colC16060>B・M・G<colFFFFFF>  3종류의\n종족을 나타내며, 각 종족에 유효한 공격을\n선택할 때의 판별 기준이 됩니다■
 
 [0x580]
 [JPN]
     <col848952>【敵の種族】\n<colC16060>  Ｂ      <colFFFFFF>バイオ             （生物系）\n<colC16060>  Ｍ      <colFFFFFF>マシーン         （機械系）\n<colC16060>  Ｇ      <colFFFFFF>グノーシス     （グノーシス系）■
 [KOR]
-    <col848952>【적의 종족】\n<colC16060>  B      <colFFFFFF>바이오             (생물계)\n<colC16060>  M     <colFFFFFF>머신              (기계계)\n<colC16060>  G      <colFFFFFF>그노시스         (그노시스계)■
+    <col848952>【적의 종족】\n<colC16060>  B      <colFFFFFF>바이오             (생물계)\n<colC16060>  M     <colFFFFFF>머신                 (기계계)\n<colC16060>  G      <colFFFFFF>그노시스         (그노시스계)■
 
 [0x65b]
 [JPN]

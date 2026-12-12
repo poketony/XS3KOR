@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import build_database
+import build_menu
 from tools import database_text as db
 
 
@@ -28,7 +28,7 @@ def read_field(data, row):
 class DatabaseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.sources = {name: (HOME.parents[1] / f'0.X30/mnu/kr/{name}.bin').read_bytes() for name in ('DBC', 'DBC2')}
+        cls.sources = {name: (build_menu.MENU_WORK / f'original/{name}.bin').read_bytes() for name in ('DBC', 'DBC2')}
         cls.table = json.loads((HOME / 'XENOSAGA KOR-JPN.json').read_text(encoding='utf-8-sig'))['replace-table']
         manifest = json.loads((HOME / 'sources.json').read_text(encoding='utf-8'))
         cls.editor_path = (HOME / manifest['assets']['DBC']['edit']).resolve()
@@ -194,56 +194,57 @@ class DatabaseTests(unittest.TestCase):
         def damaged(path, *args, **kwargs):
             value = real_read(path, *args, **kwargs)
             return value.replace('0x4f35|', '0x4f35|\U0001f9ea', 1) if path == editor else value
-        with patch.object(Path, 'read_text', damaged), patch.object(build_database, 'write_output') as save:
+        with patch.object(Path, 'read_text', damaged), patch.object(build_menu, 'write_output') as save:
             with contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(build_database.main([]), 1)
+                self.assertEqual(build_menu.main(['--asset', 'DBC']), 1)
             save.assert_not_called()
 
     def test_changed_secondary_source_publishes_neither_output(self):
         real_read = Path.read_bytes
-        source = HOME.parents[1] / '0.X30/mnu/kr/DBC2.bin'
+        source = HOME.parents[1] / '0.X30/mnu/kr/original/DBC2.bin'
         def damaged(path):
             value = real_read(path)
             return value + b'BAD' if path == source else value
-        with patch.object(Path, 'read_bytes', damaged), patch.object(build_database, 'write_output') as save:
+        with patch.object(Path, 'read_bytes', damaged), patch.object(build_menu, 'write_output') as save:
             with contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(build_database.main([]), 1)
+                self.assertEqual(build_menu.main(['--asset', 'DBC']), 1)
             save.assert_not_called()
 
     def test_canonical_editor_builds_both_databases(self):
-        expected = HOME.parents[1] / '0.X30/mnu/kr/DBC.bin.KOR.txt'
+        expected = HOME.parents[1] / '0.X30/mnu/kr/DBC_KOR.txt'
         self.assertEqual(self.editor_path, expected)
-        self.assertFalse((HOME / 'edit/DBC.bin.KOR.txt').exists())
-        outputs, protected, _ = build_database.prepare()
-        self.assertEqual([name for name, _, _ in outputs], ['DBC', 'DBC2'])
-        folder = HOME.parents[1] / '0.X30/mnu/kr'
-        self.assertEqual(protected[:3], (folder / 'DBC.bin', folder / 'DBC2.bin', expected))
+        self.assertFalse((HOME / 'edit/DBC_KOR.txt').exists())
+        outputs = build_menu.prepare_database()
+        self.assertEqual([name for name, _, _, _ in outputs], ['DBC', 'DBC2'])
+        folder = HOME.parents[1] / '0.X30/mnu/kr/original'
+        for _, _, _, protected in outputs:
+            self.assertEqual(protected[:3], (folder / 'DBC.bin', folder / 'DBC2.bin', expected))
 
     def test_canonical_edit_changes_both_outputs(self):
-        target = HOME.parents[1] / '0.X30/mnu/kr/DBC.bin.KOR.txt'
+        target = HOME.parents[1] / '0.X30/mnu/kr/DBC_KOR.txt'
         original_read = Path.read_text
-        baseline = build_database.prepare()[0]
+        baseline = build_menu.prepare_database()
         def read_edited(path, *args, **kwargs):
             content = original_read(path, *args, **kwargs)
             if path.resolve() == target:
                 content = self.replace_address(content, 0x4f35, 'CANONICAL TEST')
             return content
         with patch.object(Path, 'read_text', read_edited):
-            changed = build_database.prepare()[0]
-        for (name, _, data), (_, _, old) in zip(changed, baseline):
+            changed = build_menu.prepare_database()
+        for (name, _, data, _), (_, _, old, _) in zip(changed, baseline):
             with self.subTest(name=name):
                 self.assertNotEqual(data, old)
                 self.assertIn(b'CANONICAL TEST', data)
 
     def test_missing_canonical_editor_fails_without_fallback(self):
-        target = HOME.parents[1] / '0.X30/mnu/kr/DBC.bin.KOR.txt'
+        target = HOME.parents[1] / '0.X30/mnu/kr/DBC_KOR.txt'
         original_read = Path.read_text
         def missing_editor(path, *args, **kwargs):
             if path.resolve() == target:
                 raise FileNotFoundError(target)
             return original_read(path, *args, **kwargs)
         with patch.object(Path, 'read_text', missing_editor), self.assertRaises(FileNotFoundError):
-            build_database.prepare()
+            build_menu.prepare_database()
 
 
 if __name__ == '__main__':

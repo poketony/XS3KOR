@@ -1,4 +1,4 @@
-"""Build the X30 batdat editor with strict validation and fixed-size section pools."""
+"""Build X30 batdat from verified originals with bounded section relayout."""
 
 import argparse
 import hashlib
@@ -33,7 +33,7 @@ def load_editor(editor=None):
 
 def prepare(editor=None):
     manifest, original, document, table, inputs = load_editor(editor)
-    result, details = batdat_text.rebuild(original, document, table)
+    result, details = batdat_text.rebuild(original, document, table, relayout=True)
     output = inputs[0].with_name(inputs[0].name + '.new')
     return output, result, inputs, details
 
@@ -65,10 +65,16 @@ def export_editor(destination, editor=None):
     if path.exists():
         raise FileExistsError(f'Export refuses to overwrite a file: {path}')
     _, original, document, table, inputs = load_editor(editor)
-    batdat_text.rebuild(original, document, table)
+    overflow = None
+    try:
+        batdat_text.rebuild(original, document, table, relayout=True)
+    except batdat_text.PoolOverflow as exc:
+        overflow = exc
     data = (json.dumps(document, ensure_ascii=False, indent=2)+'\n').encode('utf-8')
     path.parent.mkdir(parents=True, exist_ok=True)
     write_output(path, data, inputs, overwrite=False)
+    if overflow is not None:
+        print(f'WARNING: Exported for review only. BIN build cannot fit:\n{overflow}', file=sys.stderr)
     return path, inputs[1]
 
 
@@ -97,9 +103,12 @@ def main(argv=None):
         if not args.check:
             write_output(path, result, inputs)
         for section in details:
+            if (section['base'], section['pool_capacity']) != (section['original_base'], section['original_pool_capacity']):
+                print(f"{section['section']}: base {section['original_base']:#x} -> {section['base']:#x}, "
+                      f"pool {section['original_pool_capacity']} -> {section['pool_capacity']} bytes")
             print(f"{section['section']}: {section['pool_bytes']}/{section['pool_capacity']} bytes, "
                   f"free={section['free_bytes']}, changed={section['changed_fields']}, "
-                  f"shared_records={section['shared_records']}")
+                  f"shared_records={section['shared_records']}, saved={section['sharing_saved_bytes']}B")
         print(f'batdat: {len(result)} bytes, sha256={hashlib.sha256(result).hexdigest()}')
         print(f'Input: {inputs[1]}')
         print(f'Output: {path}')

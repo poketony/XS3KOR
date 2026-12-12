@@ -32,7 +32,7 @@ class MenuTests(unittest.TestCase):
     def setUpClass(cls):
         cls.manifest = json.loads((HOME / 'sources.json').read_text(encoding='utf-8'))
         cls.table = json.loads((HOME / 'XENOSAGA KOR-JPN.json').read_text(encoding='utf-8-sig'))['replace-table']
-        cls.nj_data = (HOME.parents[1] / '0.X30/mnu/kr/njDataText.bin').read_bytes()
+        cls.nj_data = (build_menu.MENU_WORK / 'original/njDataText.bin').read_bytes()
         cls.nj_text = nj.extract_text(cls.nj_data)
         cls.parser = TXDTool()
 
@@ -59,20 +59,18 @@ class MenuTests(unittest.TestCase):
                 self.assertTrue((HOME / asset['edit']).is_file())
 
     def test_txd_uses_canonical_editors_and_immutable_originals(self):
-        filenames = ('devchk.txd_kor.txt', 'discchg.txd.kor.txt',
-                     'menutext.txd_kor.txt', 'synopsis.txd_kor.txt')
-        for name, filename in zip(build_menu.TXD_NAMES, filenames):
+        for name in build_menu.TXD_NAMES:
             with self.subTest(name=name):
-                expected = HOME.parents[1] / '0.X30/mnu/kr' / filename
+                filename = f'{name}_KOR.txt'
+                expected = build_menu.MENU_WORK / filename
                 self.assertEqual((HOME / self.manifest['assets'][name]['edit']).resolve(), expected)
                 self.assertFalse((HOME / 'edit' / filename).exists())
                 _, _, _, protected = build_menu.prepare((name,))[0]
                 self.assertEqual(protected[1], expected)
-                suffix = '.JPN.txd' if name == 'menutext' else '.txd'
-                self.assertEqual(protected[0], HOME.parents[1] / '0.X30/mnu/kr' / (name + suffix))
+                self.assertEqual(protected[0], build_menu.MENU_WORK / 'original' / f'{name}.txd')
 
     def test_txd_canonical_edit_changes_conversion(self):
-        target = HOME.parents[1] / '0.X30/mnu/kr/devchk.txd_kor.txt'
+        target = build_menu.MENU_WORK / 'devchk_KOR.txt'
         original_read = Path.read_text
         baseline = build_menu.prepare(('devchk',))[0][2]
         reads = []
@@ -90,7 +88,7 @@ class MenuTests(unittest.TestCase):
         self.assertIn(b'CANONICAL TEST', changed)
 
     def test_txd_missing_canonical_editor_fails_without_fallback(self):
-        target = HOME.parents[1] / '0.X30/mnu/kr/devchk.txd_kor.txt'
+        target = build_menu.MENU_WORK / 'devchk_KOR.txt'
         original_read = Path.read_text
         def missing_editor(path, *args, **kwargs):
             if path.resolve() == target:
@@ -105,13 +103,14 @@ class MenuTests(unittest.TestCase):
             self.assertEqual(build_menu.input_path(relative), (HOME / relative).resolve())
             with self.assertRaises(ValueError):
                 build_menu.local_path(relative)
-        for filename in ('devchk.txd', 'njDataText.bin', 'DBC.bin', 'menutext.JPN.txd', 'njBtlText.JPN.bin'):
-            relative = '../../0.X30/mnu/kr/'+filename
+        for filename in ('devchk.txd', 'njDataText.bin', 'DBC.bin', 'menutext.txd', 'njBtlText.bin'):
+            relative = '../../0.X30/mnu/kr/original/'+filename
             self.assertEqual(build_menu.input_path(relative), (HOME / relative).resolve())
             with self.assertRaises(ValueError):
                 build_menu.local_path(relative)
         for relative in ('../../codex-lab/editor.txt',
                          '../../0.X30/mnu/kr/devchk/devchk.txd_kor.txt',
+                         '../../0.X30/mnu/kr/menutext.txd', '../../0.X30/mnu/kr/njBtlText.bin',
                          '../../0.X30/mnu/kr/devchk.txd.new', '../../0.X30/mnu/kr/unknown.bin',
                          '../../0.X30/mnu/kr/database/DBC.bin.KOR.txt',
                          '../../0.X30/mnu/kr/unknown.txt', '../../../outside.txt'):
@@ -145,13 +144,12 @@ class MenuTests(unittest.TestCase):
     def test_bin_uses_canonical_editors_and_immutable_originals(self):
         for name in build_menu.DATASET_NAMES + ('njDBcommon', 'njBtlText'):
             with self.subTest(name=name):
-                expected = HOME.parents[1] / '0.X30/mnu/kr' / (name + '.KOR.txt')
+                expected = build_menu.MENU_WORK / f'{name}_KOR.txt'
                 self.assertEqual((HOME / self.manifest['assets'][name]['edit']).resolve(), expected)
                 self.assertFalse((HOME / 'edit' / expected.name).exists())
                 _, _, _, protected = build_menu.prepare((name,))[0]
                 self.assertEqual(protected[1], expected)
-                suffix = '.JPN.bin' if name == 'njBtlText' else '.bin'
-                self.assertEqual(protected[0], HOME.parents[1] / '0.X30/mnu/kr' / (name + suffix))
+                self.assertEqual(protected[0], build_menu.MENU_WORK / 'original' / f'{name}.bin')
 
     def test_menutext_resident_boundary_and_no_partial_output(self):
         source = self.source('menutext')
@@ -176,7 +174,7 @@ class MenuTests(unittest.TestCase):
     def test_bin_canonical_edit_changes_conversion(self):
         original_read = Path.read_text
         for name in build_menu.DATASET_NAMES + ('njDBcommon', 'njBtlText'):
-            target = HOME.parents[1] / '0.X30/mnu/kr' / (name + '.KOR.txt')
+            target = build_menu.MENU_WORK / f'{name}_KOR.txt'
             baseline = build_menu.prepare((name,))[0][2]
             def read_edited(path, *args, **kwargs):
                 content = original_read(path, *args, **kwargs)
@@ -194,7 +192,7 @@ class MenuTests(unittest.TestCase):
     def test_bin_missing_canonical_editor_fails_without_fallback(self):
         original_read = Path.read_text
         for name in build_menu.DATASET_NAMES + ('njDBcommon', 'njBtlText'):
-            target = HOME.parents[1] / '0.X30/mnu/kr' / (name + '.KOR.txt')
+            target = build_menu.MENU_WORK / f'{name}_KOR.txt'
             def missing_editor(path, *args, **kwargs):
                 if path.resolve() == target:
                     raise FileNotFoundError(target)
@@ -501,9 +499,43 @@ class MenuTests(unittest.TestCase):
                 self.assertEqual(build_menu.main([]), 1)
             save.assert_not_called()
 
+    def test_unified_drop_selects_only_the_matching_asset(self):
+        for filename, expected in (('menutext_KOR.txt', ('menutext.txd.new',)),
+                                   ('DBC_KOR.txt', ('DBC.bin.new', 'DBC2.bin.new')),
+                                   ('wall.jpg', ('wall.jpg.new',))):
+            with self.subTest(filename=filename), contextlib.redirect_stdout(io.StringIO()) as log:
+                self.assertEqual(build_menu.main([str(build_menu.MENU_WORK / filename), '--check']), 0)
+                paths = [Path(line.removeprefix('Output: ')).name for line in log.getvalue().splitlines()
+                         if line.startswith('Output: ')]
+                self.assertEqual(tuple(paths), expected)
+
+    def test_menu_selects_all_one_or_cancel(self):
+        index = str(build_menu.WORKFLOW_NAMES.index('menutext') + 1)
+        for choice, asset in (('', None), (index, 'menutext'), ('q', None)):
+            with self.subTest(choice=choice), patch('builtins.input', return_value=choice), \
+                    patch.object(build_menu, 'prepare_selection', return_value=[]) as prepare, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(build_menu.main(['--menu', '--check']), 0)
+                if choice == 'q':
+                    prepare.assert_not_called()
+                else:
+                    prepare.assert_called_once_with(asset, None, False)
+
+    def test_bad_last_image_does_not_publish_other_formats(self):
+        real_read = Path.read_bytes
+        bad_path = build_menu.MENU_WORK / 'wall.jpg'
+
+        def damaged(path):
+            return b'BAD' if path == bad_path else real_read(path)
+
+        with patch.object(Path, 'read_bytes', damaged), patch.object(build_menu, 'write_output') as save, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(build_menu.main(['--all']), 1)
+            save.assert_not_called()
+
     def test_source_hash_failure_publishes_nothing(self):
         real_read = Path.read_bytes
-        bad_path = HOME.parents[1] / '0.X30/mnu/kr/njDataText.bin'
+        bad_path = build_menu.MENU_WORK / 'original/njDataText.bin'
         def damaged(path):
             value = real_read(path)
             return value + b'BAD' if path == bad_path else value
@@ -513,7 +545,7 @@ class MenuTests(unittest.TestCase):
             save.assert_not_called()
 
     def test_output_cannot_replace_input(self):
-        source = HOME.parents[1] / '0.X30/mnu/kr/njDataText.bin'
+        source = build_menu.MENU_WORK / 'original/njDataText.bin'
         with self.assertRaises(ValueError):
             output.write_output(source, b'BAD', (source,))
 

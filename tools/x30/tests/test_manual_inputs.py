@@ -9,7 +9,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import build_database
 import build_menu
 import build_minigame
 
@@ -32,7 +31,7 @@ class ManualInputTests(unittest.TestCase):
                 self.assertEqual(default, explicit)
 
     def test_explicit_database_matches_default(self):
-        self.assertEqual(build_database.prepare(), build_database.prepare(self.editor('DBC')))
+        self.assertEqual(build_menu.prepare_database(), build_menu.prepare_database(self.editor('DBC')))
 
     def test_alternate_editor_is_really_read_and_not_changed(self):
         with tempfile.TemporaryDirectory(dir=HOME) as temp:
@@ -47,7 +46,7 @@ class ManualInputTests(unittest.TestCase):
             self.assertEqual(editor.read_bytes(), before)
 
     def test_missing_explicit_editor_has_no_fallback(self):
-        for prepare in (lambda path: build_menu.prepare(('devchk',), path), build_database.prepare):
+        for prepare in (lambda path: build_menu.prepare(('devchk',), path), build_menu.prepare_database):
             with self.assertRaises(FileNotFoundError):
                 prepare(HOME / '__nonexistent_editor__.txt')
 
@@ -57,7 +56,7 @@ class ManualInputTests(unittest.TestCase):
 
     def test_game_binary_is_not_a_translation(self):
         with self.assertRaisesRegex(ValueError, 'TXT'):
-            build_menu.explicit_editor(HOME.parents[1] / '0.X30/mnu/kr/devchk.txd')
+            build_menu.explicit_editor(build_menu.MENU_WORK / 'original/devchk.txd')
 
     def test_external_and_lab_inputs_rejected_before_read(self):
         for path in (HOME.parents[1] / 'codex-lab/editor.txt', HOME.parents[2] / 'external.txt'):
@@ -77,8 +76,8 @@ class ManualInputTests(unittest.TestCase):
             write.assert_not_called()
 
     def test_database_check_with_explicit_input_does_not_publish(self):
-        with contextlib.redirect_stdout(io.StringIO()), patch.object(build_database, 'write_output') as write:
-            self.assertEqual(build_database.main(['--check', str(self.editor('DBC'))]), 0)
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(build_menu, 'write_output') as write:
+            self.assertEqual(build_menu.main(['--asset', 'DBC', '--check', str(self.editor('DBC'))]), 0)
             write.assert_not_called()
 
     def test_minigame_uses_sole_canonical_working_editor(self):

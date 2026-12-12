@@ -17,24 +17,29 @@ BAT가 외부 ROM 폴더를 자동 갱신하거나 그쪽 도구가 XS3KOR의 TX
 저장소 내부 X30 아카이브 빌더는 제거했습니다. Build_x30.bat를 거치는 단계는 없습니다.
 Python 3.10 이상, 이미지 변환에는 Pillow가 필요합니다.
 
-메뉴 텍스트: mnu/kr
-------------------
-편집 파일                    실행 BAT                       결과
-njDataText.KOR.txt            Build_njDataText.bat           njDataText.bin.new
-MVtext.KOR.txt                Build_MVtext.bat               MVtext.bin.new
-SegmentFileData.KOR.txt       Build_SegmentFileData.bat      SegmentFileData.bin.new
-njDBcommon.KOR.txt            Build_njDBcommon.bat           njDBcommon.bin.new
-njBtlText.KOR.txt             Build_njBtlText.bat            njBtlText.JPN.bin.new
-devchk.txd_kor.txt            Build_devchk.bat               devchk.txd.new
-discchg.txd.kor.txt           Build_discchg.bat              discchg.txd.new
-menutext.txd_kor.txt          Build_menutext.bat              menutext.JPN.txd.new
-synopsis.txd_kor.txt          Build_synopsis.bat             synopsis.txd.new
-DBC.bin.KOR.txt               Build_database.bat             DBC.bin.new + DBC2.bin.new
+메뉴 텍스트와 이미지: mnu/kr
+----------------------------
+Build_menu.bat를 더블클릭하고 Enter를 누르면 전체, 번호를 입력하면 개별 리빌드입니다.
+작업 TXT나 PNG/JPG 하나를 BAT에 드롭해도 그 파일만 리빌드합니다.
+명령줄 예: Build_menu.bat --all --check 또는 Build_menu.bat --asset menutext
+--check는 저장하지 않습니다. --extract --asset menutext는 일본어 TXT를 재추출하며 기존 작업본은 덮어쓰지 않습니다.
 
-ROM 적용 위치: X30_UNPACKED/mnu/jp/
-이름 예외: njBtlText.JPN.bin.new -> njBtlText.bin
-           menutext.JPN.txd.new -> menutext.txd
-DBC 두 결과는 함께 적용합니다. MVtext는 무비 뷰어 목록/설명이며 컷신 자막이 아닙니다.
+편집 파일                    결과
+njDataText_KOR.txt            njDataText.bin.new
+MVtext_KOR.txt                MVtext.bin.new
+SegmentFileData_KOR.txt       SegmentFileData.bin.new
+njDBcommon_KOR.txt            njDBcommon.bin.new
+njBtlText_KOR.txt             njBtlText.bin.new
+devchk_KOR.txt                devchk.txd.new
+discchg_KOR.txt               discchg.txd.new
+menutext_KOR.txt              menutext.txd.new
+synopsis_KOR.txt              synopsis.txd.new
+DBC_KOR.txt                   DBC.bin.new + DBC2.bin.new
+title1.png / wall.jpg         title1.png.new / wall.jpg.new
+
+일본판 원본은 original/ 아래에 ROM 파일명 그대로 보관합니다. 작업본과 결과는 kr 바로 아래에 있습니다.
+ROM에 적용할 때는 .new만 떼고 X30_UNPACKED/mnu/jp/에 수동으로 넣습니다. DBC 두 결과는 함께 적용합니다.
+MVtext는 무비 뷰어 목록/설명이며 컷신 자막이 아닙니다. fonts, titleobj, window 작업은 별도입니다.
 
 다른 텍스트
 -----------
@@ -76,9 +81,6 @@ mnu/kr/window: enemy_info/boost/command/boost_red/stock/player/enemy/anima/act_l
 
 mnu/pse/kr: logo_ep1.png, logo_ep2.png, logo_pp.png
   Build_PSE_logos.bat -> 같은 이름의 .tm2.new -> X30_UNPACKED/mnu/pse/
-
-mnu/kr/title1.png / wall.jpg
-  Build_title1.bat / Build_wall.bat -> 원래 확장자 뒤 .new -> X30_UNPACKED/mnu/jp/
 
 mnu/intm/10.jpg
   Build_10.bat -> 10.jpg.new -> X30_UNPACKED/mnu/intm/

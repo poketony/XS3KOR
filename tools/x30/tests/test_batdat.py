@@ -230,9 +230,118 @@ class BatdatTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'pool overflow'):
             batdat.rebuild(self.source, document, self.table)
 
-    def test_uint16_pointer_overflow_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, 'uint16'):
-            batdat.pack_pool([[b'A', b'B']], 65535, False)
+    def test_overflow_reports_all_sections_and_fields_before_packing(self):
+        document = self.fresh()
+        for label in ('TEC 1', 'TEC 2'):
+            document[label]['entries'][0]['ko_name'] = 'X' * 70000
+            document[label]['entries'][1]['ko_desc'] = 'Y' * 300
+        with self.assertRaises(batdat.PoolOverflow) as error:
+            batdat.rebuild(self.source, document, self.table)
+        messages = str(error.exception).splitlines()
+        self.assertEqual(len(messages), 2)
+        for label, message in zip(('TEC 1', 'TEC 2'), messages):
+            self.assertIn(label + ': pool overflow', message)
+            self.assertRegex(message, r'\[0\] ko_name \+\d+B, \[1\] ko_desc \+\d+B')
+
+    def test_sharing_can_fit_when_unshared_pointers_would_overflow(self):
+        document = self.fresh()
+        section = document['TEC 2']
+        for entry in section['entries']:
+            entry.update(ko_name='X' * 1000, ko_desc='Y')
+        result, details = batdat.rebuild(self.source, document, self.table)
+        info = next(item for item in details if item['section'] == 'TEC 2')
+        self.assertGreater(info['sharing_saved_bytes'], 65535)
+        self.assertEqual(info['pool_bytes'], 1003)
+        for entry in section['entries']:
+            name = section['base'] + u16(result, entry['ptr_pos'])
+            desc = section['base'] + u16(result, entry['ptr_pos'] + 2)
+            self.assertEqual(nul(result, name), b'X' * 1000)
+            self.assertEqual(desc, name + 1001)
+            self.assertEqual(nul(result, desc), b'Y')
+
+    def test_signed_pointer_overflow_is_rejected(self):
+        self.assertEqual(batdat.pack_pool([[b'A']], 0x7fff, False)[1], [[0x7fff]])
+        with self.assertRaisesRegex(ValueError, 'signed 16-bit'):
+            batdat.pack_pool([[b'A', b'B']], 0x7fff, False)
+
+    def test_relayout_does_not_change_an_already_fitting_build(self):
+        self.assertEqual(batdat.rebuild(self.source, self.editor, self.table, relayout=True),
+                         batdat.rebuild(self.source, self.editor, self.table))
+
+    def test_relayout_keeps_all_text_and_nontext_data(self):
+        document = self.fresh()
+        original_bases = struct.unpack_from('<28I', self.source, 8)
+        sections = {original_bases.index(s['base']): s for s in self.sections}
+        for entry in document[sections[5]['label']]['entries'][:180]:
+            entry['ko'] = 'Q'
+        for i in range(6, 10):
+            document[sections[i]['label']]['entries'][0]['ko_desc'] += 'X' * 94
+        with self.assertRaises(batdat.PoolOverflow):
+            batdat.rebuild(self.source, document, self.table)
+
+        result, details = batdat.rebuild(self.source, document, self.table, relayout=True)
+        bases = struct.unpack_from('<28I', result, 8)
+        self.assertEqual(len(result), len(self.source))
+        self.assertEqual(result[:8], self.source[:8])
+        self.assertEqual([i for i in range(28) if bases[i] != original_bases[i]], [6, 7, 8, 9])
+        self.assertEqual([base % 16 for base in bases], [base % 16 for base in original_bases])
+        by_section = {item['section']: item for item in details}
+        for i in range(6, 10):
+            item = by_section[sections[i]['label']]
+            self.assertEqual(item['shared_records'], 0)
+            self.assertGreaterEqual(item['free_bytes'], 64)
+        checked = 0
+        for i, old_base in enumerate(original_bases):
+            end = bases[i + 1] if i < 27 else len(result)
+            if i not in sections:
+                self.assertEqual(result[bases[i]:end], self.source[old_base:end])
+                continue
+            sec = sections[i]
+            table_bytes = sec['pool_start'] - old_base
+            metadata = bytearray(result[bases[i]:bases[i] + table_bytes])
+            for entry, fields in zip(document[sec['label']]['entries'], sec['records']):
+                previous_end = None
+                for field in fields:
+                    pos = field['ptr_pos'] - old_base
+                    relative = struct.unpack_from('<h', metadata, pos)[0]
+                    address = bases[i] + relative
+                    self.assertGreaterEqual(address, bases[i] + table_bytes)
+                    text = entry['ko' if len(fields) == 1 else 'ko_' + field['field']]
+                    expected = field['raw'] if text == field['text'] else batdat.encode_text(text, self.table)
+                    self.assertEqual(nul(result, address), expected)
+                    if previous_end is not None:
+                        self.assertEqual(address, previous_end)
+                    previous_end = address + len(expected) + 1
+                    self.assertLessEqual(previous_end, end)
+                    metadata[pos:pos + 2] = self.source[field['ptr_pos']:field['ptr_pos'] + 2]
+                    checked += 1
+            self.assertEqual(metadata, self.source[old_base:sec['pool_start']])
+        self.assertEqual(checked, 3040)
+
+    def test_relayout_uses_sharing_if_separate_records_do_not_fit(self):
+        document = self.fresh()
+        for entry in document[self.sections[3]['label']]['entries']:
+            entry['ko'] = 'Q'
+        label = self.sections[5]['label']
+        for entry in document[label]['entries']:
+            entry.update(ko_name='X', ko_desc='Y' * 200)
+        document[label]['entries'][0]['ko_desc'] = 'Z' * 4700
+
+        result, details = batdat.rebuild(self.source, document, self.table, relayout=True)
+        info = next(item for item in details if item['section'] == label)
+        self.assertEqual(info['pool_bytes'], 4906)
+        self.assertEqual(info['shared_records'], 86)
+        self.assertEqual(len(result), len(self.source))
+
+    def test_relayout_does_not_borrow_outside_the_supported_window(self):
+        document = self.fresh()
+        label = self.sections[5]['label']
+        document[label]['entries'][0]['ko_desc'] = 'X' * 7000
+        document['TEC 1']['entries'][0]['ko_desc'] = 'Y' * 10000
+        with self.assertRaises(batdat.PoolOverflow) as error:
+            batdat.rebuild(self.source, document, self.table, relayout=True)
+        self.assertIn(label + ': pool overflow', str(error.exception))
+        self.assertIn('TEC 1: pool overflow', str(error.exception))
 
     def test_missing_duplicate_and_unknown_entries_fail(self):
         label = self.sections[0]['label']
@@ -327,6 +436,29 @@ class BatdatTests(unittest.TestCase):
     def test_check_mode_does_not_publish(self):
         with patch.object(build_batdat, 'write_output') as save, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(build_batdat.main(['--check']), 0)
+            save.assert_not_called()
+
+    def test_export_only_relaxes_capacity_failure(self):
+        path = HOME / 'output/test-batdat-overflow-review.json'
+        document = self.fresh()
+        document['TEC 1']['entries'][0]['ko_name'] = 'X' * 70000
+        original_path = (HOME / self.manifest['original']).resolve()
+        table_path = (HOME / self.manifest['charmap']).resolve()
+        editor_path = (HOME / self.manifest['edit']).resolve()
+        inputs = (original_path, editor_path, table_path)
+        with patch.object(build_batdat, 'load_editor', return_value=(self.manifest, self.source,
+                          document, self.table, inputs)), patch.object(Path, 'exists', return_value=False), \
+                patch.object(Path, 'mkdir'), patch.object(build_batdat, 'write_output') as save:
+            with contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(build_batdat.export_editor(path), (path, editor_path))
+            self.assertIn('review only', errors.getvalue())
+            self.assertIn('TEC 1: pool overflow', errors.getvalue())
+            self.assertEqual(json.loads(save.call_args.args[1]), document)
+            self.assertFalse(save.call_args.kwargs['overwrite'])
+            save.reset_mock()
+            document['TEC 2']['entries'][0]['ko_name'] = '\U0001f9ea'
+            with self.assertRaisesRegex(ValueError, r'TEC 2 \[0\] ko_name'):
+                build_batdat.export_editor(path)
             save.assert_not_called()
 
     def test_pending_write_failure_returns_failure(self):

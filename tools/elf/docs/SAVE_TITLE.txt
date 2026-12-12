@@ -6,10 +6,10 @@ the ROM workspace. It is needed only when selecting a system-font save title.
 The game-font Korean substitution is not used by the PS2 memory-card browser.
 
 Workflow
-1. Rebuild the working menu with 0.X30/mnu/kr/Build_menutext.bat.
+1. Rebuild menutext.txd.new with 0.X30/mnu/kr/Build_menu.bat --asset menutext.
 2. edit/save_title.names.txt contains the approved English browser names.
    In-game Korean names remain in the ordinary working menutext TXT.
-3. Drop the freshly built tools/x30/output/mnu/jp/menutext.txd onto
+3. Copy the new result as menutext.txd and drop that copy onto
    edit/Build_save_title.bat. The repository discmetadata/SLPS.txt is rebuilt in memory.
 4. A new output/save-title/<UTC timestamp>/ bundle contains:
    menutext.txd.new, SLPS_256.40.new, SLPS_256.41.new and VERIFIED.json.
